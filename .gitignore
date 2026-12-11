@@ -1,0 +1,22 @@
+# 构建产物
+build/
+out/
+cmake-build-*/
+*.exe
+*.obj
+*.pdb
+*.ilk
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+CMakeSettings.json
+CMakeUserPresets.json
+# 系统
+.DS_Store
+Thumbs.db
+# 演示视频不进仓库（太大），放网盘
+*.mp4
+*.mov
