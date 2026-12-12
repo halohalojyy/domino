@@ -70,7 +70,7 @@ static void keyboard(unsigned char key, int, int) {
     case 27: std::exit(0);
     case '\t': g_scene.mode = g_scene.mode == ViewMode::Edit ? ViewMode::Watch : ViewMode::Edit; break;
     case ' ': g_scene.running = !g_scene.running; break;
-    case 'p': case 'P': pushDomino(g_scene, 0, 1.5f); g_scene.running = true; break;
+    case 'p': case 'P': pushDomino(g_scene, 0, 3.0f); g_scene.running = true; break;
     case 'r': case 'R': physicsReset(g_scene); g_scene.running = false; break;
     case '[': g_scene.timeScale *= 0.5f; break;
     case ']': g_scene.timeScale *= 2.0f; if (g_scene.timeScale > 1) g_scene.timeScale = 1; break;
