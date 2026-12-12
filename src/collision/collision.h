@@ -20,3 +20,6 @@ bool checkNext(const Scene& s, int i, Contact& out);
 
 // 找出这一时刻所有接触（选做：分叉路径时用均匀网格只查附近的骨牌）
 void detectContacts(const Scene& s, std::vector<Contact>& out);
+
+// 调试/演示用：把当前所有接触点画成红点（放在 collision_draw.cpp，E 在 main 里加一行调用）
+void drawContacts(const Scene& s);
