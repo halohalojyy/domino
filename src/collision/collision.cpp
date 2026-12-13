@@ -90,6 +90,12 @@ static Vec3 nearestVertexOnNext(const Domino& a, const Domino& b) {
     return bestWorld;
 }
 
+// 只判断第 i 块是否碰到第 i+1 块，不求接触点（物理的二分法会频繁调用，要快）
+bool touchesNext(const Scene& s, int i) {
+    if (i < 0 || i + 1 >= (int)s.dominoes.size()) return false;
+    return satSeparation(boxInfo(s.dominoes[i]), boxInfo(s.dominoes[i + 1])) <= CONTACT_EPS;
+}
+
 bool checkNext(const Scene& s, int i, Contact& out) {
     if (i < 0 || i + 1 >= (int)s.dominoes.size()) return false;
 
