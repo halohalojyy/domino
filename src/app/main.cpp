@@ -7,6 +7,7 @@
 #include "render/render.h"
 #include "physics/physics.h"
 #include "path/path.h"
+#include "collision/collision.h"   // B: 碰撞接触点可视化（组长授权接入）
 #include "app/camera.h"
 #include "app/picking.h"
 #include <cstdio>
@@ -51,6 +52,7 @@ static void display() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     applyCamera(g_scene, g_cam, g_w, g_h);
     drawScene(g_scene);
+    drawContacts(g_scene);   // B: 画出碰撞接触点红点（组长授权接入）
     drawHUD();
     glutSwapBuffers();             // 双缓冲
 }
