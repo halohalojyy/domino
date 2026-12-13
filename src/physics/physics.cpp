@@ -7,9 +7,9 @@
 // 核心③ 转动传递    负责人：C
 // 每块骨牌绕自己的前下棱转动，theta 为倾角（弧度），omega 为角速度（弧度/秒）
 // 1) 重力：alpha = 3 g r sin(theta - phi0) / (H^2 + T^2)，半隐式欧拉，步长 1 ms
-// 2) 碰撞瞬间：用 B 的 checkNext 判断是否碰到下一块，冲量传递，恢复系数 e
+// 2) 碰撞瞬间：用 B 的 touchesNext 判断是否碰到下一块，冲量传递，恢复系数 e
 // 3) 碰撞之后：前一块靠在后一块上（Leaning），用二分法找“刚好贴着”的倾角
-// 直线、曲线都适用：碰没碰到完全由 B 的坐标系变换 + 包围盒判断
+// 直线、曲线都适用：碰没碰到完全由 B 的碰撞检测（整块骨牌的分离轴测试）判断
 // ============================================================
 
 static const float G = 981.0f;                 // 重力加速度，cm/s^2（尺寸单位是厘米）
@@ -22,10 +22,9 @@ static float gravityAlpha(float theta) {
     return 3.0f * G * r * std::sin(theta - phi0) / (H * H + T * T);
 }
 
-// 第 i 块此刻是否碰到（穿进）第 i+1 块 —— 直接调用 B 的碰撞检测
+// 第 i 块此刻是否碰到第 i+1 块 —— 调用 B 的碰撞检测（分离轴法，只判断不求接触点）
 static bool touching(const Scene& s, int i) {
-    Contact c;
-    return checkNext(s, i, c);
+    return touchesNext(s, i);
 }
 
 // 接触约束：二分法找第 i 块“刚好贴着下一块”的倾角
