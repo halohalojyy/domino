@@ -18,6 +18,9 @@ struct Contact {
 // 做法：dominoModelMatrix(i) 求顶棱端点世界坐标 -> dominoModelMatrix(i+1).inverseRigid() 变到局部 -> 和轴对齐包围盒比较
 bool checkNext(const Scene& s, int i, Contact& out);
 
+// 只判断是否接触、不求接触点，比 checkNext 快，给物理的接触约束（二分法）用
+bool touchesNext(const Scene& s, int i);
+
 // 找出这一时刻所有接触（选做：分叉路径时用均匀网格只查附近的骨牌）
 void detectContacts(const Scene& s, std::vector<Contact>& out);
 
