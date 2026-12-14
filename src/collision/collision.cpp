@@ -261,3 +261,47 @@ float contactTilt(const Scene& s, int i, float phiNext) {
     }
     return best;
 }
+// ============================================================
+// 可视化查询 contactVisual：给 A 画接触法向箭头/标注接触类型用
+// 复用 contactGap 的几何，找“最紧”的那个接触点并记录法向与类型；
+// 纯只读，不参与物理，也不修改 Contact 结构。
+// ============================================================
+ContactVisual contactVisual(const Scene& s, int i) {
+    ContactVisual out;
+    if (i < 0 || i + 1 >= (int)s.dominoes.size()) return out;
+    const float hx = DOMINO_W * 0.5f, H = DOMINO_H, EPS = 1e-3f;
+    const BaseFrame A = baseFrame(s.dominoes[i]);
+    const float thI = s.dominoes[i].theta, thN = s.dominoes[i + 1].theta;
+    const Tilted B = tilted(s.dominoes[i + 1], thN);
+    const Vec3 Q = B.back(0.0f, 0.0f);
+    const Vec3 nBack = B.backNormal();                                  // 后一块背面外法向（指向前一块）
+    const Vec3 nFront = A.f * std::cos(thI) - A.u * std::sin(thI);      // 前一块前表面外法向（指向后一块）
+    const int NS = edgeSamples(A, B.F);
+    const float c = std::cos(thI), sn = std::sin(thI);
+
+    for (int k = 0; k < NS; ++k) {
+        const float xk = -hx + 2.0f * hx * k / (NS - 1);
+        // ① 前一块顶棱 → 后一块背面
+        const Vec3 E = A.P + A.r * xk + A.u * (H * c) + A.f * (H * sn);
+        float lx, ly; B.toBackLocal(E, lx, ly);
+        if (lx >= -hx - EPS && lx <= hx + EPS && ly >= -EPS && ly <= H + EPS) {
+            const float g = dot(nBack, E - Q);
+            if (g < out.gap) { out.gap = g; out.point = E; out.normal = nBack; out.kind = ContactKind::TopToBack; }
+        }
+        // ② 后一块背面底棱/顶棱 → 前一块前表面
+        for (int e = 0; e < 2; ++e) {
+            const Vec3 X = B.back(xk, e == 0 ? 0.0f : H);
+            const Vec3 d = X - A.P;
+            const float dz = dot(d, A.f), dy = dot(d, A.u), dx = dot(d, A.r);
+            const float along = dz * sn + dy * c;
+            if (dy > 1e-4f && along >= -EPS && along <= H + EPS && std::fabs(dx) <= hx + EPS) {
+                const float g = dz * c - dy * sn;
+                if (g < out.gap) {
+                    out.gap = g; out.point = X; out.normal = nFront;
+                    out.kind = e == 0 ? ContactKind::BottomToFront : ContactKind::RimToFront;
+                }
+            }
+        }
+    }
+    return out;
+}
