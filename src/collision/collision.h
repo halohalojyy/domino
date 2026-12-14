@@ -30,6 +30,19 @@ float contactTilt(const Scene& s, int i, float phiNext);
 // 接触间隙：第 i 块倾角 thI、第 i+1 块倾角 thN 时，两块之间最近的距离（厘米，<0 表示穿进去）
 // slide 输出接触点沿被压表面的位置（厘米）。物理用它的导数求法向力的力臂和摩擦的力臂
 float contactGap(const Scene& s, int i, float thI, float thN, float* slide);
+// ===== 给 A 画接触箭头用的只读可视化查询（不参与物理、不改 Contact 结构）=====
+// 接触类型：顶棱压背面 / 后一块底棱翘起顶前表面 / 下台阶时后一块顶棱顶前表面
+enum class ContactKind { None = 0, TopToBack, BottomToFront, RimToFront };
+
+struct ContactVisual {
+    ContactKind kind = ContactKind::None;
+    Vec3  point;                // 接触点世界坐标
+    Vec3  normal;               // 接触面外法向（世界坐标，已是单位向量）
+    float gap = 1e9f;           // 有向间隙：<0 穿进去，>0 还没碰上
+};
+// 第 i 块与第 i+1 块之间“最紧”的接触信息；和 contactGap 用同一套几何，判定一致
+ContactVisual contactVisual(const Scene& s, int i);
+
 
 // 找出这一时刻所有接触（选做：分叉路径时用均匀网格只查附近的骨牌）
 void detectContacts(const Scene& s, std::vector<Contact>& out);
