@@ -191,7 +191,47 @@ Vec3 bsplineTangent(const std::vector<Vec3>& P, int seg, float t) {
     return Vec3(0, 0, 1);
 }
 
+// ---- 地形摆放与摆放模式用到的常量与状态 ----
+namespace {
+
+// 摆放模式是 D 自己的状态：Scene 是五个人共用的“合同”，不该由 D 往里加字段
+PathPlacement g_placement = PathPlacement::Curve;
+float         g_worstTurn = 0.0f;   // 相邻两块最大朝向差，供急弯提示
+
+// 台阶：骨牌底座不能跨在边沿上。台阶边沿沿世界 x 方向延伸，
+// 所以要用底座“沿 x 方向的真实半宽”，它随 yaw 变化：
+//   直线沿 ±x 时 = T/2 = 0.375 cm（和 docs 里的 T/2 完全一致）
+//   路径沿 ±z 时 = W/2 = 1.2  cm（此时底座的宽边横在边沿上，得更靠里）
+inline float halfExtentX(float yaw) {
+    return 0.5f * (DOMINO_T * std::fabs(std::sin(yaw)) + DOMINO_W * std::fabs(std::cos(yaw)));
+}
+
+constexpr float EDGE_CLEAR   = 0.2f;                     // 底座边沿到台阶边沿的余量
+constexpr float EDGE_PUSH    = 0.05f;                    // 每次沿弧长往前挪 0.5 mm
+constexpr int   EDGE_MAX_TRY = 40;                       // 最多挪 2 cm，到点就放过，防止死循环
+
+// 渐进稀疏的终点：6 cm 已经超过几何上限 H + T ≈ 5.55 cm，链条必定断开
+constexpr float SPARSE_END = 6.0f;
+
+// 第 k 块骨牌的目标中心距（沿坡面的 3D 距离，不是水平距离）
+// 直线 / 曲线：恒等于 spacing；渐进稀疏：随已走弧长从 spacing 线性增到 6 cm
+float stepAt(float sArc, float total, float base) {
+    if (g_placement != PathPlacement::ProgressiveSparse) return base;
+    if (total <= 1e-4f) return base;
+    const float end = std::max(base, SPARSE_END);
+    const float f = std::max(0.0f, std::min(sArc / total, 1.0f));
+    return base + (end - base) * f;
+}
+
+}  // namespace
+
+void pathSetPlacement(PathPlacement m) { g_placement = m; }
+PathPlacement pathGetPlacement() { return g_placement; }
+float pathWorstTurn() { return g_worstTurn; }
+
 // 生成 curvePts：曲线折线，供 render 的 drawPath 绘制
+// 注意：这里保持 y = 0，高度由 A 的 drawPath 自己加 terrainHeight，
+//       如果这里也加一次，坡上会看到两条线（一条浮在空中）
 void buildCurve(Scene& s) {
     s.curvePts.clear();
     if (s.ctrlPts.size() < 2) return;
@@ -200,32 +240,64 @@ void buildCurve(Scene& s) {
     s.curvePts = tb.pts;
 }
 
-// 按弧长等间距摆骨牌：位置查弧长表，朝向用切矢 yaw = atan2(tx, tz)
+// 沿路径摆骨牌：位置 = 弧长查表 + 地形高度，朝向 = 切矢，坡度 = 地形坡度
+// 三个要点：
+//   1) 参数 u 等分 != 距离等分，所以位置一律走弧长表反查；
+//   2) 坡面上“间距”指 3D 距离，水平方向只能前进 spacing·cos(坡度)；
+//   3) 台阶上底座不能跨边沿，离太近就沿弧长往前挪一点。
 void placeDominoes(Scene& s) {
     s.dominoes.clear();
+    g_worstTurn = 0.0f;
     if (s.ctrlPts.size() < 2) return;
 
-    const ArcTable tb = buildArcTable(s.ctrlPts);
+    // 直线模式不走向曲线：只留首尾两个控制点，B 样条退化成直线，后面的流程完全复用
+    std::vector<Vec3> ctrl = s.ctrlPts;
+    if (g_placement == PathPlacement::Straight) {
+        ctrl.clear();
+        ctrl.push_back(s.ctrlPts.front());
+        ctrl.push_back(s.ctrlPts.back());
+    }
+
+    const ArcTable tb = buildArcTable(ctrl);
     if (tb.empty() || tb.total <= 1e-4f) return;   // 退化曲线（首尾重合）不摆
 
-    const std::vector<Vec3> Q = extendControlPoints(s.ctrlPts);
+    const std::vector<Vec3> Q = extendControlPoints(ctrl);
 
-    float step = s.spacing;
-    if (!(step > 1e-3f)) step = 3.0f;    // spacing 非法时退回默认值，避免死循环
+    float base = s.spacing;
+    if (!(base > 1e-3f)) base = 3.0f;    // spacing 非法时退回默认值，避免死循环
 
-    for (float sArc = 0.0f; sArc <= tb.total + 1e-4f; sArc += step) {
-        const float u = paramAtArcLength(tb, sArc);
+    float sArc = 0.0f;                   // 沿曲线的水平弧长（弧长表是在 xz 平面上量的）
+    for (int guard = 0; guard < MAX_DOMINOES && sArc <= tb.total + 1e-4f; ++guard) {
 
-        const int seg = static_cast<int>(std::floor(u));
-        const float t = u - static_cast<float>(seg);
+        // 1) 弧长 -> 参数 -> 点与切矢
+        float u = paramAtArcLength(tb, sArc);
+        int seg = static_cast<int>(std::floor(u));
+        float t = u - static_cast<float>(seg);
 
+        Vec3 p = evalGlobal(Q, u);
+        Vec3 tan = bsplineTangent(ctrl, seg, t);
+        float yaw = std::atan2(tan.x, tan.z);   // 局部 +z 对准路径走向，倒的方向才顺
+
+        // 2) 台阶：底座跨在边沿上会一半悬空，所以离边沿太近就往前挪
+        for (int k = 0; k < EDGE_MAX_TRY; ++k) {
+            const float needX = halfExtentX(yaw) + EDGE_CLEAR;   // 随朝向变化的真实余量
+            if (terrainDistToStepEdge(s.terrain, p.x) >= needX) break;
+            if (sArc >= tb.total) break;          // 已经到终点，不挪了
+            sArc += EDGE_PUSH;
+            u = paramAtArcLength(tb, sArc);
+            seg = static_cast<int>(std::floor(u));
+            t = u - static_cast<float>(seg);
+            p = evalGlobal(Q, u);
+            tan = bsplineTangent(ctrl, seg, t);
+            yaw = std::atan2(tan.x, tan.z);
+        }
+        if (sArc > tb.total + 1e-4f) break;
+
+        // 3) 落位：高度贴地，坡度沿前进方向量（前方下坡为正）
         Domino d;
-        d.pos = evalGlobal(Q, u);
-        d.pos.y = 0.0f;      // 约定 pos 是底面中心，贴地
-
-        // 局部 +z 对准路径走向，于是"向前倒"正好沿路径往后传
-        const Vec3 tan = bsplineTangent(s.ctrlPts, seg, t);
-        d.yaw = std::atan2(tan.x, tan.z);
+        d.pos = Vec3(p.x, terrainHeight(s.terrain, p.x, p.z), p.z);
+        d.slope = terrainSlopeAlong(s.terrain, d.pos, tan);
+        d.yaw = yaw;
 
         d.theta = 0.0f;
         d.omega = 0.0f;
@@ -233,6 +305,19 @@ void placeDominoes(Scene& s) {
         d.selected = false;
 
         s.dominoes.push_back(d);
-        if (static_cast<int>(s.dominoes.size()) >= MAX_DOMINOES) break;
+
+        // 4) 前进：坡面上要保证 3D 间距 = step，水平只能走 step·cos(坡度)
+        const float step = stepAt(sArc, tb.total, base);
+        float cosS = std::cos(d.slope);
+        if (!(cosS > 0.5f)) cosS = 0.5f;      // 极端/非法坡度兜底，避免步长变成 0 死循环
+        sArc += step * cosS;
+    }
+
+    // 急弯提示：统计相邻两块的最大朝向差（弧度），E 可以显示在 HUD 上
+    for (size_t i = 1; i < s.dominoes.size(); ++i) {
+        float dy = s.dominoes[i].yaw - s.dominoes[i - 1].yaw;
+        while (dy > PI) dy -= 2.0f * PI;
+        while (dy < -PI) dy += 2.0f * PI;
+        g_worstTurn = std::max(g_worstTurn, std::fabs(dy));
     }
 }
