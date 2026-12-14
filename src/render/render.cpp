@@ -1,6 +1,8 @@
 #include "render/render.h"
 #include "common/gl.h"
+#include "collision/collision.h"
 #include <cmath>
+#include <cstdio>
 
 Mat4 dominoModelMatrix(const Domino& d) {
     // 骨牌局部 +z 是倾倒方向。先在未旋转的局部坐标中绕前下棱
@@ -200,24 +202,86 @@ static void drawDominoEdges() {
     glEnd();
 }
 
-static void drawDomino(const Domino& d) {
+static void dominoStateColor(DominoState state) {
+    switch (state) {
+    case DominoState::Standing:
+        glColor3f(0.42f, 0.48f, 0.58f);   // 蓝灰
+        break;
+    case DominoState::Falling:
+        glColor3f(0.95f, 0.48f, 0.18f);   // 暖橙：当前车头
+        break;
+    case DominoState::Leaning:
+        glColor3f(0.25f, 0.62f, 0.54f);   // 青绿：倚靠中的列车
+        break;
+    case DominoState::Fallen:
+        glColor3f(0.62f, 0.62f, 0.60f);   // 浅灰：已倒地
+        break;
+    }
+}
+
+static void drawDomino(const Domino& d, bool cannotReachNext) {
     glPushMatrix();
     glMultMatrixf(dominoModelMatrix(d).m);   // 与碰撞用的是同一个矩阵，保证画面和计算一致
 
-    if (d.selected) glColor3f(1.0f, 0.52f, 0.10f);
-    else             glColor3f(0.42f, 0.48f, 0.58f);
+    dominoStateColor(d.state);
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.0f, 1.0f);
     drawDominoFaces();
     glDisable(GL_POLYGON_OFFSET_FILL);
 
     glDisable(GL_LIGHTING);
-    glLineWidth(1.25f);
-    glColor3f(0.9f, 0.9f, 0.9f);
+    glLineWidth(d.selected ? 2.5f : 1.25f);
+    if (cannotReachNext) glColor3f(0.86f, 0.20f, 0.16f);
+    else if (d.selected) glColor3f(1.0f, 0.78f, 0.28f);
+    else                 glColor3f(0.9f, 0.9f, 0.9f);
     drawDominoEdges();
+    glLineWidth(1.0f);
     glEnable(GL_LIGHTING);
 
     glPopMatrix();
+}
+
+static void drawSceneText(float x, float y, float z, const char* text) {
+    glRasterPos3f(x, y, z);
+    for (const char* p = text; *p; ++p) {
+        glutBitmapCharacter(GLUT_BITMAP_9_BY_15, *p);
+    }
+}
+
+// 间距线画在两个底座中心之间。数字显示世界空间中心距；
+// “够不着”直接使用 B 的解析接触接口，避免 A 自己重新判断碰撞。
+static void drawSpacingHints(const Scene& s, const std::vector<unsigned char>& cannotReach) {
+    if (s.dominoes.size() < 2) return;
+
+    glPushAttrib(GL_ENABLE_BIT | GL_LINE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_DEPTH_TEST);
+    glLineWidth(1.25f);
+
+    for (int i = 0; i + 1 < (int)s.dominoes.size(); ++i) {
+        const Vec3 a = s.dominoes[i].pos;
+        const Vec3 b = s.dominoes[i + 1].pos;
+        const float centerDistance = length(b - a);
+        const bool unreachable = cannotReach[i] != 0;
+        const bool critical = !unreachable && centerDistance >= (DOMINO_H + DOMINO_T) * 0.95f;
+
+        if (unreachable)     glColor3f(0.86f, 0.20f, 0.16f);
+        else if (critical)   glColor3f(0.82f, 0.58f, 0.16f);
+        else                 glColor3f(0.24f, 0.58f, 0.45f);
+
+        const float lineY = std::fmax(a.y, b.y) + 0.12f;
+        glBegin(GL_LINES);
+        glVertex3f(a.x, lineY, a.z);
+        glVertex3f(b.x, lineY, b.z);
+        glEnd();
+
+        char label[32];
+        std::snprintf(label, sizeof(label), unreachable ? "%.1f!" : "%.1f", centerDistance);
+        const float labelY = lineY + 0.28f + (i % 2 ? 0.18f : 0.0f);
+        drawSceneText((a.x + b.x) * 0.5f, labelY, (a.z + b.z) * 0.5f, label);
+    }
+
+    glPopAttrib();
 }
 
 void drawScene(const Scene& s) {
@@ -225,5 +289,18 @@ void drawScene(const Scene& s) {
     drawGround(s.terrain);
     drawPath(s);
     glEnable(GL_LIGHTING);
-    for (auto& d : s.dominoes) drawDomino(d);
+
+    std::vector<unsigned char> cannotReach;
+    if (s.dominoes.size() > 1) {
+        cannotReach.resize(s.dominoes.size() - 1, 0);
+        for (int i = 0; i + 1 < (int)s.dominoes.size(); ++i) {
+            cannotReach[i] = contactTilt(s, i, 0.0f) > PI ? 1 : 0;
+        }
+    }
+
+    for (size_t i = 0; i < s.dominoes.size(); ++i) {
+        const bool noNextContact = i < cannotReach.size() && cannotReach[i] != 0;
+        drawDomino(s.dominoes[i], noNextContact);
+    }
+    drawSpacingHints(s, cannotReach);
 }
