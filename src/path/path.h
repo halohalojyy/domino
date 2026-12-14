@@ -10,5 +10,16 @@
 Vec3 bsplinePoint(const std::vector<Vec3>& P, int seg, float t);
 Vec3 bsplineTangent(const std::vector<Vec3>& P, int seg, float t);
 
+// 摆放模式：决定骨牌摆在哪儿（几何部分，只属于 D）
+enum class PathPlacement {
+    Straight,           // 首尾控制点连成直线，等距摆
+    Curve,              // 沿 B 样条等弧长摆（默认，原来的行为）
+    ProgressiveSparse   // 间距从 spacing 逐渐增大到 6 cm，用来演示链条在哪断开
+};
+
+void pathSetPlacement(PathPlacement m);   // E 接按键时调用，改完要 rebuild()
+PathPlacement pathGetPlacement();
+float pathWorstTurn();                    // 相邻两块最大朝向差（弧度），急弯提示用
+
 void buildCurve(Scene& s);       // 由 ctrlPts 生成 curvePts（采样折线，用于绘制）
-void placeDominoes(Scene& s);    // 按弧长等间距 s.spacing 摆骨牌，设置 pos 和 yaw
+void placeDominoes(Scene& s);    // 按弧长等间距摆骨牌：设 pos（含地形高度）、yaw、slope
