@@ -5,6 +5,7 @@
 // ============================================================
 #include <vector>
 #include "vecmath.h"
+#include "terrain.h"
 
 // 骨牌尺寸（单位：厘米），参考真实骨牌 4.8 x 2.4 x 0.75
 constexpr float DOMINO_H = 4.8f;   // 高，局部 y
@@ -24,6 +25,7 @@ enum class DominoState { Standing, Falling, Leaning, Fallen };
 struct Domino {
     Vec3  pos;              // 底面中心的世界坐标（y = 0 在地面上）
     float yaw = 0;          // 朝向（弧度）
+    float slope = 0;        // 底座坡度角（弧度），由 D 按地形算出；平地为 0
     float theta = 0;        // 倾角（弧度）  —— 由 C 的物理更新
     float omega = 0;        // 角速度（弧度/秒）
     DominoState state = DominoState::Standing;
@@ -37,7 +39,9 @@ struct Scene {
     std::vector<Vec3>   curvePts;   // 采样后的曲线折线，供绘制（D 生成，A 画）
     std::vector<Domino> dominoes;   // 沿路径的骨牌，下标即排列顺序
     float spacing   = 3.0f;         // 相邻骨牌间距（沿弧长）
-    float restitution = 0.3f;       // 恢复系数 e（C 使用）
+    float friction  = 0.2f;         // 骨牌之间的摩擦系数 μ
+    float restitution = 0.0f;       // 已不使用
+    Terrain terrain;                // 地形
     float timeScale = 1.0f;         // 慢放倍率
     bool  running   = false;        // 是否在播放
     ViewMode mode   = ViewMode::Edit;
